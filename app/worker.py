@@ -14,12 +14,12 @@ logging.basicConfig(
 logger = logging.getLogger("digisone.worker")
 
 
-async def serve(poll_interval: float = 1.0, recovery_after_seconds: int = 300):
+async def serve(poll_interval: float = 1.0):
     settings.validate()
     memory = MemoryStore(settings.database_path)
-    recovered = memory.recover_interrupted(recovery_after_seconds)
+    recovered = memory.recover_interrupted()
     if recovered:
-        logger.warning("Requeued %s stale job(s)", recovered)
+        logger.warning("Requeued %s interrupted job(s)", recovered)
     runtime = AgentRuntime(memory)
     logger.info("Worker started; polling persistent job queue")
     while True:
@@ -37,13 +37,10 @@ async def serve(poll_interval: float = 1.0, recovery_after_seconds: int = 300):
 def main():
     parser = argparse.ArgumentParser(description="DigiSone AI Studio durable job worker")
     parser.add_argument("--poll-interval", type=float, default=1.0)
-    parser.add_argument("--recovery-after-seconds", type=int, default=300)
     args = parser.parse_args()
     if not 0.1 <= args.poll_interval <= 30:
         parser.error("--poll-interval must be between 0.1 and 30 seconds")
-    if not 60 <= args.recovery_after_seconds <= 86400:
-        parser.error("--recovery-after-seconds must be between 60 and 86400")
-    asyncio.run(serve(args.poll_interval, args.recovery_after_seconds))
+    asyncio.run(serve(args.poll_interval))
 
 
 if __name__ == "__main__":

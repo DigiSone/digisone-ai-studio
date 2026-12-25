@@ -8,9 +8,8 @@ DigiSone AI Studio is a modular multi-agent AI production platform.
 - Ten specialist prompt profiles with engine routing.
 - Persistent SQLite-backed task queue with atomic worker claiming.
 - Separate worker process; API submissions return HTTP 202 with a task ID and `queued` status.
-- Task state and execution traces persist across API and worker processes.
+- Task state and execution trace persistence, including interrupted-job recovery.
 - SQLite WAL mode, busy timeout, queue statistics, and bounded recent-task listing.
-- Stale-job recovery: only jobs whose last update exceeds the configured recovery window are requeued; healthy running jobs are not reset.
 - Explicit allow-listed text tools with strict Pydantic input validation; no arbitrary shell or Python execution.
 - Local development provider and OpenAI-compatible provider with bounded HTTP timeout and sanitized failures.
 - Environment validation, production API-key minimum length, and HTTPS enforcement for remote provider endpoints.
@@ -36,7 +35,7 @@ Run the worker in a second terminal:
 python -m app.worker
 ```
 
-## Docker Compose
+## Run with Docker Compose
 
 ```bash
 cp .env.example .env
@@ -44,7 +43,7 @@ docker compose up --build -d
 docker compose logs -f api worker
 ```
 
-Both services share the persistent `studio-data` volume. Recovery requeues only jobs whose lease timestamp is older than the recovery window (default 300 seconds). The worker currently executes one job at a time per process. Execution is at-least-once: future integrations that perform external side effects must implement idempotency keys before retry/recovery is enabled for those effects.
+Both services share the persistent `studio-data` volume. The worker requeues jobs left in the running state after an unclean restart. Current execution is at-least-once; future integrations that perform external side effects must add idempotency keys before automatic retry is enabled.
 
 ## API
 

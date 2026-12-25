@@ -52,9 +52,9 @@ class MemoryStore:
         db = sqlite3.connect(self._db_path, uri=self._is_memory, timeout=15)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA busy_timeout = 15000")
+        db.execute("PRAGMA foreign_keys = ON")
         if not self._is_memory:
             db.execute("PRAGMA journal_mode = WAL")
-            db.execute("PRAGMA foreign_keys = ON")
         return db
 
     @contextmanager
@@ -69,19 +69,22 @@ class MemoryStore:
         finally:
             db.close()
 
+    @staticmethod
+    def _upsert_task(db, task: TaskRecord):
+        db.execute(
+            "INSERT INTO tasks(id,payload,created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, "
+            "created_at=excluded.created_at",
+            (task.id, task.model_dump_json(), task.created_at.isoformat()),
+        )
+
     def save(self, task: TaskRecord):
         with self.connection() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO tasks VALUES (?, ?, ?)",
-                (task.id, task.model_dump_json(), task.created_at.isoformat()),
-            )
+            self._upsert_task(db, task)
 
     def enqueue(self, task: TaskRecord):
         with self.connection() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO tasks VALUES (?, ?, ?)",
-                (task.id, task.model_dump_json(), task.created_at.isoformat()),
-            )
+            self._upsert_task(db, task)
             db.execute(
                 "INSERT INTO job_queue(task_id,status,attempts,created_at,updated_at) "
                 "VALUES (?, 'queued', 0, ?, ?) "
@@ -112,10 +115,7 @@ class MemoryStore:
             task.trace.append({
                 "from": "job_worker", "to": task.engine, "event": "job_claimed"
             })
-            db.execute(
-                "UPDATE tasks SET payload=? WHERE id=?",
-                (task.model_dump_json(), task.id),
-            )
+            self._upsert_task(db, task)
             db.execute(
                 "UPDATE job_queue SET status='running', attempts=attempts+1, "
                 "updated_at=CURRENT_TIMESTAMP WHERE task_id=? AND status='queued'",
@@ -125,10 +125,7 @@ class MemoryStore:
 
     def finish_job(self, task: TaskRecord):
         with self.connection() as db:
-            db.execute(
-                "UPDATE tasks SET payload=? WHERE id=?",
-                (task.model_dump_json(), task.id),
-            )
+            self._upsert_task(db, task)
             db.execute(
                 "UPDATE job_queue SET status=?, updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
                 (task.status, task.id),
@@ -137,7 +134,6 @@ class MemoryStore:
     def recover_interrupted(self, stale_after_seconds: int = 300):
         if not 60 <= stale_after_seconds <= 86400:
             raise ValueError("stale_after_seconds must be between 60 and 86400")
-        # Only reclaim stale leases; never reset a healthy worker's active jobs.
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
@@ -161,10 +157,7 @@ class MemoryStore:
                     "from": "job_recovery", "to": "job_queue",
                     "event": "stale_job_requeued",
                 })
-                db.execute(
-                    "UPDATE tasks SET payload=? WHERE id=?",
-                    (task.model_dump_json(), task.id),
-                )
+                self._upsert_task(db, task)
                 db.execute(
                     "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP "
                     "WHERE task_id=?", (task.id,)

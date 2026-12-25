@@ -10,14 +10,14 @@ def make_task():
     )
 
 
-def test_enqueue_claim_and_finish_job():
+def test_enqueue_claim_save_and_finish_preserves_foreign_key():
     store = MemoryStore(":memory:")
     task = make_task()
     store.enqueue(task)
     claimed = store.claim_next()
-    assert claimed is not None
-    assert claimed.id == task.id
-    assert claimed.status == "running"
+    assert claimed is not None and claimed.status == "running"
+    claimed.trace.append({"from": "test", "to": "store", "event": "progress"})
+    store.save(claimed)
     claimed.status = "completed"
     store.finish_job(claimed)
     assert store.get(task.id).status == "completed"
