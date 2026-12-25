@@ -1,6 +1,7 @@
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from app.models import TaskRecord
 
@@ -10,7 +11,7 @@ class MemoryStore:
         self.path = path
         self._is_memory = path == ":memory:"
         self._db_path = (
-            f"file:studio-memory-{id(self)}?mode=memory&cache=shared"
+            f"file:studio-memory-{uuid4().hex}?mode=memory&cache=shared"
             if self._is_memory else path
         )
         if not self._is_memory:
@@ -125,8 +126,9 @@ class MemoryStore:
             )
 
     def recover_interrupted(self):
-        # Current execution has no external side effects; retries are at-least-once.
+        # Invoke only during a single worker's startup; execution is at-least-once.
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
                 "SELECT task_id FROM job_queue WHERE status='running'"
             ).fetchall()

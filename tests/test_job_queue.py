@@ -39,3 +39,14 @@ def test_interrupted_jobs_are_requeued():
 
 def test_empty_queue_returns_none():
     assert MemoryStore(":memory:").claim_next() is None
+
+
+def test_in_memory_stores_are_isolated():
+    first = MemoryStore(":memory:")
+    second = MemoryStore(":memory:")
+    task = make_task()
+    first.enqueue(task)
+
+    assert first.get(task.id) is not None
+    assert second.get(task.id) is None
+    assert second.queue_stats() == {}
