@@ -10,20 +10,25 @@ class AgentRuntime:
         self.memory = memory
         self.providers = ProviderRouter()
 
-    async def run(self, goal: str, engine: str | None = None) -> TaskRecord:
+    def enqueue(self, goal: str, engine: str | None = None) -> TaskRecord:
         selected, plan = plan_task(goal, engine)
         task = TaskRecord(
             goal=goal,
             engine=selected,
-            status="running",
+            status="queued",
             plan=plan,
             trace=[{"from": "orchestrator", "to": selected, "event": "specialist_routed"}],
-            result={"execution_mode": "specialist-agent"},
+            result={"execution_mode": "durable-queued-job"},
         )
+        self.memory.enqueue(task)
+        return task
+
+    async def execute(self, task: TaskRecord) -> TaskRecord:
+        task.status = "running"
         self.memory.save(task)
         try:
             provider, model, output = await self.providers.generate(
-                build_specialist_prompt(selected, goal)
+                build_specialist_prompt(task.engine, task.goal)
             )
             if provider == "local":
                 task.status = "planned"
@@ -33,9 +38,10 @@ class AgentRuntime:
                     "provider": provider,
                     "model": model,
                 }
-                task.trace.append(
-                    {"from": selected, "to": "task_store", "event": "awaiting_remote_provider"}
-                )
+                task.trace.append({
+                    "from": task.engine, "to": "task_store",
+                    "event": "awaiting_remote_provider",
+                })
             else:
                 task.status = "completed"
                 task.result = {
@@ -44,16 +50,27 @@ class AgentRuntime:
                     "model": model,
                     "output": output,
                 }
-                task.trace.append(
-                    {"from": selected, "to": "task_store", "event": "specialist_output_persisted"}
-                )
+                task.trace.append({
+                    "from": task.engine, "to": "task_store",
+                    "event": "specialist_output_persisted",
+                })
         except Exception:
             task.status = "failed"
-            task.result = {"error": "Specialist execution failed; check server configuration and provider availability."}
-            task.trace.append(
-                {"from": selected, "to": "task_store", "event": "execution_failed"}
-            )
-            self.memory.save(task)
+            task.result = {
+                "error": "Specialist execution failed; check server configuration and provider availability."
+            }
+            task.trace.append({
+                "from": task.engine, "to": "task_store", "event": "execution_failed"
+            })
+            self.memory.finish_job(task)
             raise ProviderUnavailable("Specialist execution failed") from None
-        self.memory.save(task)
+        self.memory.finish_job(task)
         return task
+
+    async def run(self, goal: str, engine: str | None = None) -> TaskRecord:
+        # Compatibility helper for internal callers and unit tests.
+        task = self.enqueue(goal, engine)
+        claimed = self.memory.claim_next()
+        if claimed is None or claimed.id != task.id:
+            raise ProviderUnavailable("Unable to claim newly queued task")
+        return await self.execute(claimed)

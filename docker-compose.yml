@@ -6,7 +6,19 @@ services:
     env_file:
       - .env
     volumes:
-      - studio_data:/app/data
+      - studio-data:/app/data
     restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    env_file:
+      - .env
+    volumes:
+      - studio-data:/app/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
 volumes:
-  studio_data:
+  studio-data:
