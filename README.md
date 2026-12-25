@@ -5,7 +5,7 @@ DigiSone AI Studio is a modular multi-agent AI production platform.
 ## Implemented foundation
 
 - FastAPI API service and health endpoint.
-- Ten specialist prompt profiles with engine routing.
+- Ten specialist prompt profiles with engine routing and a versioned structured-output envelope (`digisone.specialist.v1`) that preserves raw model output and explicitly flags unstructured responses.
 - Persistent SQLite-backed task queue with atomic worker claiming.
 - Separate worker process; API submissions return HTTP 202 with a task ID and `queued` status.
 - Task state and execution traces persist across API and worker processes.

@@ -1,5 +1,6 @@
 from app.agents.planner import plan_task
 from app.agents.specialists import build_specialist_prompt
+from app.agents.outputs import normalize_specialist_output
 from app.memory.store import MemoryStore
 from app.models import TaskRecord
 from app.providers.router import ProviderRouter, ProviderUnavailable
@@ -47,6 +48,7 @@ class AgentRuntime:
                     "provider": provider,
                     "model": model,
                     "output": output,
+                    "deliverable": normalize_specialist_output(output),
                 }
                 task.trace.append({
                     "from": task.engine, "to": "task_store",
@@ -60,8 +62,6 @@ class AgentRuntime:
             task.trace.append({
                 "from": task.engine, "to": "task_store", "event": "execution_failed"
             })
-            # Persist the terminal state, but preserve the original exception so
-            # programming defects are not disguised as provider outages.
             self.memory.finish_job(task, lease_token)
             raise
         if not self.memory.finish_job(task, lease_token):
