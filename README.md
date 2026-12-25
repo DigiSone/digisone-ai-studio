@@ -1,13 +1,14 @@
 # DigiSone AI Studio
 
-DigiSone AI Studio is a modular, multi-agent AI production platform.
+DigiSone AI Studio is a modular multi-agent AI production platform.
 
-## Product objective
+## Current implementation status
 
-Build a real, extensible production system in which specialist AI agents can plan and execute work through validated tools, provider-independent model access, durable memory, and observable workflows. This is not intended to be a static demo or a collection of disconnected mock interfaces.
+This repository now includes an initial API foundation: FastAPI service, deterministic local chat provider, optional OpenAI-compatible provider adapter, task planner, SQLite task persistence, ten-engine catalog, API-key gate, tests, Docker setup, and GitHub Actions CI.
 
-## Planned production engines
+**Honest status:** the ten specialist engines are catalogued, not implemented. Task requests are validated, planned, and persisted; production workflows are not executed yet. The local provider is a development stub, not an LLM. This is not production-ready.
 
+## Planned engines
 1. Video Studio
 2. Audio Studio
 3. Image Factory
@@ -19,31 +20,38 @@ Build a real, extensible production system in which specialist AI agents can pla
 9. 3D Foundry
 10. Voice Agents
 
-## Core platform capabilities
+## Run locally
 
-- Specialist agent orchestration with explicit, traceable handoffs
-- Provider-agnostic LLM routing, model discovery, fallback, and bounded retries
-- Standardized MCP tool discovery and execution
-- Persistent, structured memory with controlled retrieval and updates
-- Durable task/job execution and status tracking
-- Secure authentication, authorization, secret redaction, and tenant boundaries
-- Input/schema validation, timeouts, rate limits, and audit traces
-- Automated tests, CI, operational documentation, and deployment checks
+Requires Python 3.11+.
 
-## Engineering requirements
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+uvicorn app.main:app --reload
+```
 
-- Modular interfaces and replaceable providers; avoid hard-coding the platform to one vendor.
-- Treat external model output and tool results as untrusted input.
-- Use allow-listed tools with validated arguments and bounded execution.
-- Make failures observable; do not silently report incomplete work as successful.
-- Keep credentials out of source control, logs, and API responses.
-- Prefer deterministic tests for core behavior and integration tests for provider/tool boundaries.
-- Do not describe a feature as implemented or production-ready until its code and verification exist in this repository.
+Open `http://localhost:8000/docs`.
 
-## Implementation status
+## API
+- `GET /health` — public health check
+- `GET /v1/engines` — specialist engine catalog
+- `POST /v1/tasks` — plan and persist a task
+- `GET /v1/tasks/{task_id}` — retrieve a task
+- `GET /v1/tasks` — list recent tasks
+- `POST /v1/chat` — call selected provider
 
-The repository has been bootstrapped. The engines and capabilities above are product requirements and roadmap items, not claims that they are already implemented. Implementation and verification will be recorded through source code, tests, and commits in this repository.
+Set `APP_ENV=production` and a strong `API_KEY` before exposing protected endpoints. Send it as `X-API-Key`. Configure a remote chat provider with `LLM_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, and `OPENAI_COMPATIBLE_MODEL`. Keep secrets in environment variables, never in Git.
 
-## Scope
+## Tests
 
-This repository is dedicated to DigiSone AI Studio. Unrelated products, websites, and projects are outside its scope.
+```bash
+pytest
+python -m compileall -q app tests
+```
+
+## Next engineering milestones
+Implement specialist agent execution and handoffs; validated tool/MCP registry; tenant-aware authorization; rate limiting; migrations; observability; bounded retries/circuit breakers; provider integration tests; and deployment hardening. Do not treat planned capabilities as shipped until verified.
+
+This repository is dedicated exclusively to DigiSone AI Studio.
