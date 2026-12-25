@@ -14,27 +14,38 @@ def test_enqueue_claim_and_finish_job():
     store = MemoryStore(":memory:")
     task = make_task()
     store.enqueue(task)
-
     claimed = store.claim_next()
     assert claimed is not None
     assert claimed.id == task.id
     assert claimed.status == "running"
-
     claimed.status = "completed"
     store.finish_job(claimed)
     assert store.get(task.id).status == "completed"
     assert store.queue_stats() == {"completed": 1}
 
 
-def test_interrupted_jobs_are_requeued():
+def test_recovery_does_not_interrupt_a_healthy_job():
     store = MemoryStore(":memory:")
     task = make_task()
     store.enqueue(task)
     store.claim_next()
+    assert store.recover_interrupted(stale_after_seconds=60) == 0
+    assert store.get(task.id).status == "running"
 
-    assert store.recover_interrupted() == 1
+
+def test_stale_jobs_are_requeued():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    store.claim_next()
+    with store.connection() as db:
+        db.execute(
+            "UPDATE job_queue SET updated_at=datetime('now', '-2 minutes') WHERE task_id=?",
+            (task.id,),
+        )
+    assert store.recover_interrupted(stale_after_seconds=60) == 1
     assert store.get(task.id).status == "queued"
-    assert store.queue_stats() == {"queued": 1}
+    assert store.get(task.id).trace[-1]["event"] == "stale_job_requeued"
 
 
 def test_empty_queue_returns_none():
@@ -46,7 +57,13 @@ def test_in_memory_stores_are_isolated():
     second = MemoryStore(":memory:")
     task = make_task()
     first.enqueue(task)
-
     assert first.get(task.id) is not None
     assert second.get(task.id) is None
     assert second.queue_stats() == {}
+
+
+def test_recovery_window_is_validated():
+    import pytest
+    store = MemoryStore(":memory:")
+    with pytest.raises(ValueError):
+        store.recover_interrupted(stale_after_seconds=1)

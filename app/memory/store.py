@@ -38,6 +38,15 @@ class MemoryStore:
                 "CREATE INDEX IF NOT EXISTS idx_job_queue_status_created "
                 "ON job_queue(status, created_at)"
             )
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            db.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)"
+            )
 
     def _connect(self):
         db = sqlite3.connect(self._db_path, uri=self._is_memory, timeout=15)
@@ -45,6 +54,7 @@ class MemoryStore:
         db.execute("PRAGMA busy_timeout = 15000")
         if not self._is_memory:
             db.execute("PRAGMA journal_mode = WAL")
+            db.execute("PRAGMA foreign_keys = ON")
         return db
 
     @contextmanager
@@ -80,7 +90,6 @@ class MemoryStore:
             )
 
     def claim_next(self):
-        # BEGIN IMMEDIATE serializes competing workers before selecting a job.
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -125,12 +134,16 @@ class MemoryStore:
                 (task.status, task.id),
             )
 
-    def recover_interrupted(self):
-        # Invoke only during a single worker's startup; execution is at-least-once.
+    def recover_interrupted(self, stale_after_seconds: int = 300):
+        if not 60 <= stale_after_seconds <= 86400:
+            raise ValueError("stale_after_seconds must be between 60 and 86400")
+        # Only reclaim stale leases; never reset a healthy worker's active jobs.
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
-                "SELECT task_id FROM job_queue WHERE status='running'"
+                "SELECT task_id FROM job_queue WHERE status='running' "
+                "AND updated_at <= datetime('now', ?)",
+                (f"-{stale_after_seconds} seconds",),
             ).fetchall()
             for row in rows:
                 task_row = db.execute(
@@ -146,7 +159,7 @@ class MemoryStore:
                 task.status = "queued"
                 task.trace.append({
                     "from": "job_recovery", "to": "job_queue",
-                    "event": "interrupted_job_requeued",
+                    "event": "stale_job_requeued",
                 })
                 db.execute(
                     "UPDATE tasks SET payload=? WHERE id=?",
