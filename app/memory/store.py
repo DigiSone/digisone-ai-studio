@@ -44,9 +44,7 @@ class MemoryStore:
                     applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            db.execute(
-                "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)"
-            )
+            db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
 
     def _connect(self):
         db = sqlite3.connect(self._db_path, uri=self._is_memory, timeout=15)
@@ -73,8 +71,7 @@ class MemoryStore:
     def _upsert_task(db, task: TaskRecord):
         db.execute(
             "INSERT INTO tasks(id,payload,created_at) VALUES (?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, "
-            "created_at=excluded.created_at",
+            "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
             (task.id, task.model_dump_json(), task.created_at.isoformat()),
         )
 
@@ -96,8 +93,7 @@ class MemoryStore:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT task_id FROM job_queue WHERE status='queued' "
-                "ORDER BY created_at LIMIT 1"
+                "SELECT task_id FROM job_queue WHERE status='queued' ORDER BY created_at LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
@@ -106,15 +102,13 @@ class MemoryStore:
             ).fetchone()
             if task_row is None:
                 db.execute(
-                    "UPDATE job_queue SET status='failed', updated_at=CURRENT_TIMESTAMP "
-                    "WHERE task_id=?", (row["task_id"],)
+                    "UPDATE job_queue SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
+                    (row["task_id"],),
                 )
                 return None
             task = TaskRecord.model_validate_json(task_row["payload"])
             task.status = "running"
-            task.trace.append({
-                "from": "job_worker", "to": task.engine, "event": "job_claimed"
-            })
+            task.trace.append({"from": "job_worker", "to": task.engine, "event": "job_claimed"})
             self._upsert_task(db, task)
             db.execute(
                 "UPDATE job_queue SET status='running', attempts=attempts+1, "
@@ -122,6 +116,15 @@ class MemoryStore:
                 (task.id,),
             )
             return task
+
+    def heartbeat(self, task_id: str) -> bool:
+        with self.connection() as db:
+            cursor = db.execute(
+                "UPDATE job_queue SET updated_at=CURRENT_TIMESTAMP "
+                "WHERE task_id=? AND status='running'",
+                (task_id,),
+            )
+            return cursor.rowcount == 1
 
     def finish_job(self, task: TaskRecord):
         with self.connection() as db:
@@ -146,21 +149,17 @@ class MemoryStore:
                     "SELECT payload FROM tasks WHERE id=?", (row["task_id"],)
                 ).fetchone()
                 if task_row is None:
-                    db.execute(
-                        "UPDATE job_queue SET status='failed' WHERE task_id=?",
-                        (row["task_id"],),
-                    )
+                    db.execute("UPDATE job_queue SET status='failed' WHERE task_id=?", (row["task_id"],))
                     continue
                 task = TaskRecord.model_validate_json(task_row["payload"])
                 task.status = "queued"
                 task.trace.append({
-                    "from": "job_recovery", "to": "job_queue",
-                    "event": "stale_job_requeued",
+                    "from": "job_recovery", "to": "job_queue", "event": "stale_job_requeued"
                 })
                 self._upsert_task(db, task)
                 db.execute(
-                    "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP "
-                    "WHERE task_id=?", (task.id,)
+                    "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
+                    (task.id,),
                 )
             return len(rows)
 
@@ -173,9 +172,7 @@ class MemoryStore:
 
     def get(self, task_id: str):
         with self.connection() as db:
-            row = db.execute(
-                "SELECT payload FROM tasks WHERE id=?", (task_id,)
-            ).fetchone()
+            row = db.execute("SELECT payload FROM tasks WHERE id=?", (task_id,)).fetchone()
         return TaskRecord.model_validate_json(row["payload"]) if row else None
 
     def recent(self, limit=20):

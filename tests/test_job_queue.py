@@ -3,11 +3,7 @@ from app.models import TaskRecord
 
 
 def make_task():
-    return TaskRecord(
-        goal="Prepare a storyboard",
-        engine="video-studio",
-        status="queued",
-    )
+    return TaskRecord(goal="Prepare a storyboard", engine="video-studio", status="queued")
 
 
 def test_enqueue_claim_save_and_finish_preserves_foreign_key():
@@ -22,6 +18,15 @@ def test_enqueue_claim_save_and_finish_preserves_foreign_key():
     store.finish_job(claimed)
     assert store.get(task.id).status == "completed"
     assert store.queue_stats() == {"completed": 1}
+
+
+def test_heartbeat_refreshes_only_running_jobs():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    assert store.heartbeat(task.id) is False
+    store.claim_next()
+    assert store.heartbeat(task.id) is True
 
 
 def test_recovery_does_not_interrupt_a_healthy_job():
