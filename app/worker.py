@@ -14,11 +14,11 @@ logging.basicConfig(
 logger = logging.getLogger("digisone.worker")
 
 
-async def heartbeat_loop(memory: MemoryStore, task_id: str, interval: float):
+async def heartbeat_loop(memory: MemoryStore, task_id: str, lease_token: str, interval: float):
     while True:
         await asyncio.sleep(interval)
-        if not memory.heartbeat(task_id):
-            logger.warning("Lost active lease for task %s", task_id)
+        if not memory.heartbeat(task_id, lease_token):
+            logger.warning("Worker lease was lost for task %s", task_id)
             return
 
 
@@ -35,12 +35,19 @@ async def serve(poll_interval: float = 1.0, recovery_after_seconds: int = 300):
         if task is None:
             await asyncio.sleep(poll_interval)
             continue
+        lease_token = memory.get_lease_token(task.id)
+        if not lease_token:
+            logger.error("Could not obtain lease token for task %s", task.id)
+            continue
         logger.info("Claimed task %s for engine %s", task.id, task.engine)
         heartbeat = asyncio.create_task(
-            heartbeat_loop(memory, task.id, max(5, recovery_after_seconds / 3))
+            heartbeat_loop(
+                memory, task.id, lease_token,
+                max(5, recovery_after_seconds / 3),
+            )
         )
         try:
-            await runtime.execute(task)
+            await runtime.execute(task, lease_token)
         except ProviderUnavailable:
             logger.exception("Task %s failed", task.id)
         finally:

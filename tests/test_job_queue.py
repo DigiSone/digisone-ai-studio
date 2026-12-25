@@ -12,21 +12,45 @@ def test_enqueue_claim_save_and_finish_preserves_foreign_key():
     store.enqueue(task)
     claimed = store.claim_next()
     assert claimed is not None and claimed.status == "running"
+    token = store.get_lease_token(task.id)
     claimed.trace.append({"from": "test", "to": "store", "event": "progress"})
-    store.save(claimed)
     claimed.status = "completed"
-    store.finish_job(claimed)
+    assert store.finish_job(claimed, token) is True
     assert store.get(task.id).status == "completed"
     assert store.queue_stats() == {"completed": 1}
 
 
-def test_heartbeat_refreshes_only_running_jobs():
+def test_heartbeat_requires_current_lease_token():
     store = MemoryStore(":memory:")
     task = make_task()
     store.enqueue(task)
-    assert store.heartbeat(task.id) is False
     store.claim_next()
-    assert store.heartbeat(task.id) is True
+    token = store.get_lease_token(task.id)
+    assert token
+    assert store.heartbeat(task.id, token) is True
+    assert store.heartbeat(task.id, "wrong-token") is False
+
+
+def test_old_worker_cannot_finish_after_recovery_and_reclaim():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    old_claim = store.claim_next()
+    old_token = store.get_lease_token(task.id)
+    with store.connection() as db:
+        db.execute(
+            "UPDATE job_queue SET updated_at=datetime('now', '-2 minutes') WHERE task_id=?",
+            (task.id,),
+        )
+    assert store.recover_interrupted(stale_after_seconds=60) == 1
+    new_claim = store.claim_next()
+    new_token = store.get_lease_token(task.id)
+    assert new_claim is not None and new_token and new_token != old_token
+    old_claim.status = "completed"
+    assert store.finish_job(old_claim, old_token) is False
+    assert store.get(task.id).status == "running"
+    new_claim.status = "completed"
+    assert store.finish_job(new_claim, new_token) is True
 
 
 def test_recovery_does_not_interrupt_a_healthy_job():

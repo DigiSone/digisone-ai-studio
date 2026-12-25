@@ -31,9 +31,13 @@ class MemoryStore:
                     status TEXT NOT NULL,
                     attempts INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    lease_token TEXT
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(job_queue)")}
+            if "lease_token" not in columns:
+                db.execute("ALTER TABLE job_queue ADD COLUMN lease_token TEXT")
             db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_job_queue_status_created "
                 "ON job_queue(status, created_at)"
@@ -45,6 +49,7 @@ class MemoryStore:
                 )
             """)
             db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
+            db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (2)")
 
     def _connect(self):
         db = sqlite3.connect(self._db_path, uri=self._is_memory, timeout=15)
@@ -83,9 +88,9 @@ class MemoryStore:
         with self.connection() as db:
             self._upsert_task(db, task)
             db.execute(
-                "INSERT INTO job_queue(task_id,status,attempts,created_at,updated_at) "
-                "VALUES (?, 'queued', 0, ?, ?) "
-                "ON CONFLICT(task_id) DO UPDATE SET status='queued', updated_at=excluded.updated_at",
+                "INSERT INTO job_queue(task_id,status,attempts,created_at,updated_at,lease_token) "
+                "VALUES (?, 'queued', 0, ?, ?, NULL) "
+                "ON CONFLICT(task_id) DO UPDATE SET status='queued', updated_at=excluded.updated_at, lease_token=NULL",
                 (task.id, task.created_at.isoformat(), task.created_at.isoformat()),
             )
 
@@ -102,37 +107,55 @@ class MemoryStore:
             ).fetchone()
             if task_row is None:
                 db.execute(
-                    "UPDATE job_queue SET status='failed', updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
-                    (row["task_id"],),
+                    "UPDATE job_queue SET status='failed', updated_at=CURRENT_TIMESTAMP "
+                    "WHERE task_id=?", (row["task_id"],)
                 )
                 return None
             task = TaskRecord.model_validate_json(task_row["payload"])
+            token = uuid4().hex
             task.status = "running"
-            task.trace.append({"from": "job_worker", "to": task.engine, "event": "job_claimed"})
+            task.trace.append({
+                "from": "job_worker", "to": task.engine, "event": "job_claimed"
+            })
             self._upsert_task(db, task)
             db.execute(
                 "UPDATE job_queue SET status='running', attempts=attempts+1, "
-                "updated_at=CURRENT_TIMESTAMP WHERE task_id=? AND status='queued'",
-                (task.id,),
+                "updated_at=CURRENT_TIMESTAMP, lease_token=? "
+                "WHERE task_id=? AND status='queued'",
+                (token, task.id),
             )
             return task
 
-    def heartbeat(self, task_id: str) -> bool:
+    def get_lease_token(self, task_id: str) -> str | None:
+        with self.connection() as db:
+            row = db.execute(
+                "SELECT lease_token FROM job_queue WHERE task_id=? AND status='running'",
+                (task_id,),
+            ).fetchone()
+        return row["lease_token"] if row else None
+
+    def heartbeat(self, task_id: str, lease_token: str) -> bool:
         with self.connection() as db:
             cursor = db.execute(
                 "UPDATE job_queue SET updated_at=CURRENT_TIMESTAMP "
-                "WHERE task_id=? AND status='running'",
-                (task_id,),
+                "WHERE task_id=? AND status='running' AND lease_token=?",
+                (task_id, lease_token),
             )
             return cursor.rowcount == 1
 
-    def finish_job(self, task: TaskRecord):
+    def finish_job(self, task: TaskRecord, lease_token: str | None) -> bool:
+        if not lease_token:
+            return False
         with self.connection() as db:
-            self._upsert_task(db, task)
-            db.execute(
-                "UPDATE job_queue SET status=?, updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
-                (task.status, task.id),
+            cursor = db.execute(
+                "UPDATE job_queue SET status=?, updated_at=CURRENT_TIMESTAMP, lease_token=NULL "
+                "WHERE task_id=? AND status='running' AND lease_token=?",
+                (task.status, task.id, lease_token),
             )
+            if cursor.rowcount != 1:
+                return False
+            self._upsert_task(db, task)
+            return True
 
     def recover_interrupted(self, stale_after_seconds: int = 300):
         if not 60 <= stale_after_seconds <= 86400:
@@ -149,16 +172,21 @@ class MemoryStore:
                     "SELECT payload FROM tasks WHERE id=?", (row["task_id"],)
                 ).fetchone()
                 if task_row is None:
-                    db.execute("UPDATE job_queue SET status='failed' WHERE task_id=?", (row["task_id"],))
+                    db.execute(
+                        "UPDATE job_queue SET status='failed', lease_token=NULL WHERE task_id=?",
+                        (row["task_id"],),
+                    )
                     continue
                 task = TaskRecord.model_validate_json(task_row["payload"])
                 task.status = "queued"
                 task.trace.append({
-                    "from": "job_recovery", "to": "job_queue", "event": "stale_job_requeued"
+                    "from": "job_recovery", "to": "job_queue",
+                    "event": "stale_job_requeued",
                 })
                 self._upsert_task(db, task)
                 db.execute(
-                    "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
+                    "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP, "
+                    "lease_token=NULL WHERE task_id=?",
                     (task.id,),
                 )
             return len(rows)

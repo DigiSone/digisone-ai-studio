@@ -23,9 +23,7 @@ class AgentRuntime:
         self.memory.enqueue(task)
         return task
 
-    async def execute(self, task: TaskRecord) -> TaskRecord:
-        task.status = "running"
-        self.memory.save(task)
+    async def execute(self, task: TaskRecord, lease_token: str | None = None) -> TaskRecord:
         try:
             provider, model, output = await self.providers.generate(
                 build_specialist_prompt(task.engine, task.goal)
@@ -34,7 +32,7 @@ class AgentRuntime:
                 task.status = "planned"
                 task.result = {
                     "execution_mode": "development-stub",
-                    "message": "Task is planned. Configure a remote LLM provider to run the specialist agent.",
+                    "message": "Task is planned only. Configure a remote LLM provider for model inference.",
                     "provider": provider,
                     "model": model,
                 }
@@ -62,15 +60,15 @@ class AgentRuntime:
             task.trace.append({
                 "from": task.engine, "to": "task_store", "event": "execution_failed"
             })
-            self.memory.finish_job(task)
+            self.memory.finish_job(task, lease_token)
             raise ProviderUnavailable("Specialist execution failed") from None
-        self.memory.finish_job(task)
+        self.memory.finish_job(task, lease_token)
         return task
 
     async def run(self, goal: str, engine: str | None = None) -> TaskRecord:
-        # Compatibility helper for internal callers and unit tests.
         task = self.enqueue(goal, engine)
         claimed = self.memory.claim_next()
         if claimed is None or claimed.id != task.id:
             raise ProviderUnavailable("Unable to claim newly queued task")
-        return await self.execute(claimed)
+        token = self.memory.get_lease_token(claimed.id)
+        return await self.execute(claimed, token)
