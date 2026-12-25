@@ -10,6 +10,13 @@ def test_health_public():
     assert response.json()["status"] == "ok"
 
 
+def test_studio_home_serves_mobile_workspace():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "DigiSone AI Studio" in response.text
+    assert "Create a task" in response.text
+
+
 def test_engine_catalog_has_ten_entries():
     response = client.get("/v1/engines")
     assert response.status_code == 200

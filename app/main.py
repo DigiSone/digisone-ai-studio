@@ -1,8 +1,9 @@
+from pathlib import Path
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from app.api.routes import router
 from app.config import settings
 
-# Fail fast on unsafe or invalid deployment configuration.
 settings.validate()
 
 app = FastAPI(
@@ -13,11 +14,6 @@ app = FastAPI(
 app.include_router(router)
 
 
-@app.get("/")
-async def root():
-    return {
-        "service": settings.app_name,
-        "status": "running",
-        "docs": "/docs",
-        "health": "/health",
-    }
+@app.get("/", include_in_schema=False)
+async def studio_home():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
