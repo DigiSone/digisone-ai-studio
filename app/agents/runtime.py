@@ -62,7 +62,8 @@ class AgentRuntime:
             })
             self.memory.finish_job(task, lease_token)
             raise ProviderUnavailable("Specialist execution failed") from None
-        self.memory.finish_job(task, lease_token)
+        if not self.memory.finish_job(task, lease_token):
+            raise ProviderUnavailable("Worker lease expired before task completion")
         return task
 
     async def run(self, goal: str, engine: str | None = None) -> TaskRecord:

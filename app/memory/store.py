@@ -48,8 +48,8 @@ class MemoryStore:
                     applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
             """)
-            db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
-            db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (2)")
+            for version in (1, 2, 3):
+                db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (?)", (version,))
 
     def _connect(self):
         db = sqlite3.connect(self._db_path, uri=self._is_memory, timeout=15)
@@ -114,9 +114,7 @@ class MemoryStore:
             task = TaskRecord.model_validate_json(task_row["payload"])
             token = uuid4().hex
             task.status = "running"
-            task.trace.append({
-                "from": "job_worker", "to": task.engine, "event": "job_claimed"
-            })
+            task.trace.append({"from": "job_worker", "to": task.engine, "event": "job_claimed"})
             self._upsert_task(db, task)
             db.execute(
                 "UPDATE job_queue SET status='running', attempts=attempts+1, "
@@ -157,13 +155,15 @@ class MemoryStore:
             self._upsert_task(db, task)
             return True
 
-    def recover_interrupted(self, stale_after_seconds: int = 300):
+    def recover_interrupted(self, stale_after_seconds: int = 300, max_attempts: int = 3):
         if not 60 <= stale_after_seconds <= 86400:
             raise ValueError("stale_after_seconds must be between 60 and 86400")
+        if not 1 <= max_attempts <= 20:
+            raise ValueError("max_attempts must be between 1 and 20")
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
-                "SELECT task_id FROM job_queue WHERE status='running' "
+                "SELECT task_id, attempts FROM job_queue WHERE status='running' "
                 "AND updated_at <= datetime('now', ?)",
                 (f"-{stale_after_seconds} seconds",),
             ).fetchall()
@@ -178,16 +178,26 @@ class MemoryStore:
                     )
                     continue
                 task = TaskRecord.model_validate_json(task_row["payload"])
-                task.status = "queued"
-                task.trace.append({
-                    "from": "job_recovery", "to": "job_queue",
-                    "event": "stale_job_requeued",
-                })
+                if row["attempts"] >= max_attempts:
+                    task.status = "failed"
+                    task.result = {"error": "Job exceeded the maximum number of interrupted execution attempts."}
+                    task.trace.append({
+                        "from": "job_recovery", "to": "task_store",
+                        "event": "interrupted_attempt_limit_reached",
+                    })
+                    status = "failed"
+                else:
+                    task.status = "queued"
+                    task.trace.append({
+                        "from": "job_recovery", "to": "job_queue",
+                        "event": "stale_job_requeued",
+                    })
+                    status = "queued"
                 self._upsert_task(db, task)
                 db.execute(
-                    "UPDATE job_queue SET status='queued', updated_at=CURRENT_TIMESTAMP, "
+                    "UPDATE job_queue SET status=?, updated_at=CURRENT_TIMESTAMP, "
                     "lease_token=NULL WHERE task_id=?",
-                    (task.id,),
+                    (status, task.id),
                 )
             return len(rows)
 
