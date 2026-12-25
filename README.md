@@ -2,23 +2,22 @@
 
 DigiSone AI Studio is a modular multi-agent AI production platform.
 
-## Current implementation status
+## Implemented foundation
 
-This repository now includes an initial API foundation: FastAPI service, deterministic local chat provider, optional OpenAI-compatible provider adapter, task planner, SQLite task persistence, ten-engine catalog, API-key gate, tests, Docker setup, and GitHub Actions CI.
+- FastAPI API service and health endpoint.
+- Ten-engine catalog; these are registered roadmap entries, not finished production engines.
+- Task planner, traceable orchestrator-to-specialist routing, and SQLite task persistence.
+- Explicit allow-listed tool registry with Pydantic argument validation; no arbitrary function or shell execution.
+- Local development chat provider and OpenAI-compatible chat-completions adapter.
+- Configurable provider fallback (`LLM_FALLBACK_PROVIDER`) with bounded sequential attempts and sanitized failure reporting.
+- API-key gate, Docker configuration, automated tests, and GitHub Actions CI.
 
-**Honest status:** the ten specialist engines are catalogued, not implemented. Task requests are validated, planned, and persisted; production workflows are not executed yet. The local provider is a development stub, not an LLM. This is not production-ready.
+**Honest status:** task requests are currently planned and persisted, not completed by specialist production workflows. The local chat provider is a deterministic development stub. MCP network discovery/execution, specialist engine workflows, tenant isolation, rate limiting, migrations, and production hardening remain unfinished. This project is not production-ready.
 
 ## Planned engines
-1. Video Studio
-2. Audio Studio
-3. Image Factory
-4. App Forge
-5. SEO Engine
-6. Deck Architect
-7. Market Intelligence
-8. Growth Swarm
-9. 3D Foundry
-10. Voice Agents
+
+1. Video Studio  2. Audio Studio  3. Image Factory  4. App Forge  5. SEO Engine
+6. Deck Architect  7. Market Intelligence  8. Growth Swarm  9. 3D Foundry  10. Voice Agents
 
 ## Run locally
 
@@ -35,14 +34,21 @@ uvicorn app.main:app --reload
 Open `http://localhost:8000/docs`.
 
 ## API
+
 - `GET /health` — public health check
-- `GET /v1/engines` — specialist engine catalog
+- `GET /v1/engines` — engine catalog
 - `POST /v1/tasks` — plan and persist a task
 - `GET /v1/tasks/{task_id}` — retrieve a task
-- `GET /v1/tasks` — list recent tasks
-- `POST /v1/chat` — call selected provider
+- `GET /v1/tasks` — recent tasks
+- `GET /v1/tools` — list allow-listed tools
+- `POST /v1/tools/call` — execute a validated built-in tool
+- `POST /v1/chat` — invoke configured chat provider
 
-Set `APP_ENV=production` and a strong `API_KEY` before exposing protected endpoints. Send it as `X-API-Key`. Configure a remote chat provider with `LLM_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, and `OPENAI_COMPATIBLE_MODEL`. Keep secrets in environment variables, never in Git.
+Protected endpoints require `X-API-Key` when `APP_ENV` is not `development`, or whenever a key is configured. Before exposing the service, set `APP_ENV=production` and a strong `API_KEY`.
+
+## Provider configuration
+
+Set `LLM_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, and `OPENAI_COMPATIBLE_MODEL`. Optionally set `LLM_FALLBACK_PROVIDER=local` or another configured provider identifier. Fallback is sequential and limited to the configured primary and one fallback; no unbounded retry loop is used. Keep secrets in environment variables, never in Git.
 
 ## Tests
 
@@ -51,7 +57,8 @@ pytest
 python -m compileall -q app tests
 ```
 
-## Next engineering milestones
-Implement specialist agent execution and handoffs; validated tool/MCP registry; tenant-aware authorization; rate limiting; migrations; observability; bounded retries/circuit breakers; provider integration tests; and deployment hardening. Do not treat planned capabilities as shipped until verified.
+## Next milestones
+
+Implement actual specialist execution, richer agent handoffs, MCP-compatible remote tool discovery behind explicit server/tool allow-lists, tenant-scoped authorization, rate limits, schema migrations, structured observability, and provider integration tests. Do not represent planned functionality as shipped until verified.
 
 This repository is dedicated exclusively to DigiSone AI Studio.

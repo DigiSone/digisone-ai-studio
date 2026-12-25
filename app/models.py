@@ -14,7 +14,11 @@ class TaskRecord(BaseModel):
     engine: str
     status: str = "planned"
     plan: list[str] = Field(default_factory=list)
+    trace: list[dict[str, str]] = Field(default_factory=list)
     result: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
 class ChatRequest(BaseModel): message: str = Field(min_length=1, max_length=12000)
 class ChatResponse(BaseModel): provider: str; model: str; response: str
+class ToolCallRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    arguments: dict[str, Any] = Field(default_factory=dict)

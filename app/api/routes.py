@@ -3,13 +3,15 @@ from app.agents.runtime import AgentRuntime
 from app.config import settings
 from app.engines.catalog import ENGINES
 from app.memory.store import MemoryStore
-from app.models import ChatRequest, ChatResponse, TaskRequest
-from app.providers.router import ProviderRouter
+from app.models import ChatRequest, ChatResponse, TaskRequest, ToolCallRequest
+from app.providers.router import ProviderRouter, ProviderUnavailable
 from app.security import require_api_key
+from app.tools.registry import ToolRegistry
 
 router=APIRouter()
 memory=MemoryStore(settings.database_path)
 runtime=AgentRuntime(memory)
+tools=ToolRegistry()
 
 @router.get("/health")
 async def health(): return {"status":"ok","service":settings.app_name,"environment":settings.app_env}
@@ -31,9 +33,18 @@ async def get_task(task_id: str):
 @router.get("/v1/tasks",dependencies=[Depends(require_api_key)])
 async def recent_tasks(limit: int=20): return {"tasks":memory.recent(limit)}
 
+@router.get("/v1/tools",dependencies=[Depends(require_api_key)])
+async def list_tools(): return {"tools":tools.list_tools()}
+
+@router.post("/v1/tools/call",dependencies=[Depends(require_api_key)])
+async def call_tool(request: ToolCallRequest):
+    try: return tools.call(request.name,request.arguments)
+    except ValueError as exc: raise HTTPException(status_code=422,detail=str(exc)) from exc
+
 @router.post("/v1/chat",response_model=ChatResponse,dependencies=[Depends(require_api_key)])
 async def chat(request: ChatRequest):
     try:
-        provider=ProviderRouter().get_provider(); answer=await provider.generate(request.message)
-    except (RuntimeError,ValueError) as exc: raise HTTPException(status_code=503,detail=str(exc)) from exc
-    return ChatResponse(provider=provider.name,model=provider.model,response=answer)
+        provider,model,answer=await ProviderRouter().generate(request.message)
+    except ProviderUnavailable as exc: raise HTTPException(status_code=503,detail=str(exc)) from exc
+    except ValueError as exc: raise HTTPException(status_code=503,detail=str(exc)) from exc
+    return ChatResponse(provider=provider,model=model,response=answer)
