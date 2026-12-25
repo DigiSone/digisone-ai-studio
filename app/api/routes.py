@@ -45,6 +45,30 @@ async def recent_tasks(limit: int = Query(default=20, ge=1, le=100)):
     return {"tasks": memory.recent(limit)}
 
 
+@router.post("/v1/tasks/{task_id}/cancel", dependencies=[Depends(require_api_key)])
+async def cancel_task(task_id: str):
+    result = memory.cancel_queued(task_id)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Task not found")
+    if result == "conflict":
+        raise HTTPException(
+            status_code=409,
+            detail="Only queued tasks can be cancelled; running or finished tasks cannot be stopped by this endpoint",
+        )
+    return {"task_id": task_id, "status": "cancelled"}
+
+
+@router.post("/v1/tasks/{task_id}/retry", dependencies=[Depends(require_api_key)])
+async def retry_task(task_id: str):
+    result = memory.retry_failed(task_id)
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Task not found")
+    if result == "conflict":
+        raise HTTPException(status_code=409, detail="Only failed tasks can be retried")
+    task = memory.get(task_id)
+    return task
+
+
 @router.get("/v1/jobs/stats", dependencies=[Depends(require_api_key)])
 async def job_stats():
     return {"queue": memory.queue_stats()}

@@ -201,6 +201,66 @@ class MemoryStore:
                 )
             return len(rows)
 
+    def cancel_queued(self, task_id: str):
+        """Cancel a task only while it is still queued; running work is not killed unsafely."""
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM job_queue WHERE task_id=?", (task_id,)
+            ).fetchone()
+            if row is None:
+                return "not_found"
+            if row["status"] != "queued":
+                return "conflict"
+            task_row = db.execute(
+                "SELECT payload FROM tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            if task_row is None:
+                return "not_found"
+            task = TaskRecord.model_validate_json(task_row["payload"])
+            task.status = "cancelled"
+            task.trace.append({
+                "from": "user", "to": "job_queue", "event": "queued_job_cancelled"
+            })
+            self._upsert_task(db, task)
+            db.execute(
+                "UPDATE job_queue SET status='cancelled', updated_at=CURRENT_TIMESTAMP, "
+                "lease_token=NULL WHERE task_id=? AND status='queued'",
+                (task_id,),
+            )
+            return "cancelled"
+
+    def retry_failed(self, task_id: str):
+        """Requeue a failed task with a fresh bounded-attempt budget."""
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM job_queue WHERE task_id=?", (task_id,)
+            ).fetchone()
+            if row is None:
+                return "not_found"
+            if row["status"] != "failed":
+                return "conflict"
+            task_row = db.execute(
+                "SELECT payload FROM tasks WHERE id=?", (task_id,)
+            ).fetchone()
+            if task_row is None:
+                return "not_found"
+            task = TaskRecord.model_validate_json(task_row["payload"])
+            task.status = "queued"
+            task.result = {"execution_mode": "manual-retry"}
+            task.trace.append({
+                "from": "user", "to": "job_queue", "event": "failed_job_requeued"
+            })
+            self._upsert_task(db, task)
+            db.execute(
+                "UPDATE job_queue SET status='queued', attempts=0, "
+                "updated_at=CURRENT_TIMESTAMP, lease_token=NULL "
+                "WHERE task_id=? AND status='failed'",
+                (task_id,),
+            )
+            return "queued"
+
     def queue_stats(self):
         with self.connection() as db:
             rows = db.execute(

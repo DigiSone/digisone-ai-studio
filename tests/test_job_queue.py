@@ -98,3 +98,47 @@ def test_recovery_parameters_are_validated():
         store.recover_interrupted(stale_after_seconds=1)
     with pytest.raises(ValueError):
         store.recover_interrupted(max_attempts=0)
+
+
+def test_queued_task_can_be_cancelled_and_cannot_be_claimed():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    assert store.cancel_queued(task.id) == "cancelled"
+    assert store.get(task.id).status == "cancelled"
+    assert store.claim_next() is None
+    assert store.queue_stats() == {"cancelled": 1}
+
+
+def test_running_task_cannot_be_cancelled_by_queued_cancel_operation():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    store.claim_next()
+    assert store.cancel_queued(task.id) == "conflict"
+    assert store.get(task.id).status == "running"
+
+
+def test_failed_task_can_be_retried_with_fresh_attempt_budget():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    claimed = store.claim_next()
+    token = store.get_lease_token(task.id)
+    claimed.status = "failed"
+    assert store.finish_job(claimed, token)
+    assert store.retry_failed(task.id) == "queued"
+    assert store.get(task.id).status == "queued"
+    assert store.queue_stats() == {"queued": 1}
+    retried = store.claim_next()
+    assert retried and retried.status == "running"
+    with store.connection() as db:
+        row = db.execute("SELECT attempts FROM job_queue WHERE task_id=?", (task.id,)).fetchone()
+    assert row["attempts"] == 1
+
+
+def test_non_failed_task_cannot_be_retried():
+    store = MemoryStore(":memory:")
+    task = make_task()
+    store.enqueue(task)
+    assert store.retry_failed(task.id) == "conflict"
