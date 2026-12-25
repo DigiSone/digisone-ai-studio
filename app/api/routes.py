@@ -21,8 +21,9 @@ async def engines(): return {"engines":ENGINES}
 
 @router.post("/v1/tasks",dependencies=[Depends(require_api_key)])
 async def create_task(request: TaskRequest):
-    try: return runtime.run(request.goal,request.engine)
+    try: return await runtime.run(request.goal,request.engine)
     except ValueError as exc: raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except ProviderUnavailable as exc: raise HTTPException(status_code=503,detail=str(exc)) from exc
 
 @router.get("/v1/tasks/{task_id}",dependencies=[Depends(require_api_key)])
 async def get_task(task_id: str):

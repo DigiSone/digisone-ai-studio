@@ -5,19 +5,15 @@ DigiSone AI Studio is a modular multi-agent AI production platform.
 ## Implemented foundation
 
 - FastAPI API service and health endpoint.
-- Ten-engine catalog; these are registered roadmap entries, not finished production engines.
-- Task planner, traceable orchestrator-to-specialist routing, and SQLite task persistence.
-- Explicit allow-listed tool registry with Pydantic argument validation; no arbitrary function or shell execution.
-- Local development chat provider and OpenAI-compatible chat-completions adapter.
-- Configurable provider fallback (`LLM_FALLBACK_PROVIDER`) with bounded sequential attempts and sanitized failure reporting.
-- API-key gate, Docker configuration, automated tests, and GitHub Actions CI.
+- Ten specialist prompt profiles with engine routing for Video, Audio, Image, App, SEO, Deck, Market Intelligence, Growth, 3D, and Voice Agents.
+- Async task orchestration, persisted task states, and explicit routing/execution trace entries.
+- SQLite task persistence with transaction handling.
+- Explicit allow-listed text tools with strict Pydantic input validation; no arbitrary shell or Python execution.
+- Local development chat stub and OpenAI-compatible chat-completions provider.
+- Configurable primary plus one fallback provider, sequential execution, request timeouts, and sanitized failure reporting.
+- API-key gate, Docker configuration, tests, and GitHub Actions CI.
 
-**Honest status:** task requests are currently planned and persisted, not completed by specialist production workflows. The local chat provider is a deterministic development stub. MCP network discovery/execution, specialist engine workflows, tenant isolation, rate limiting, migrations, and production hardening remain unfinished. This project is not production-ready.
-
-## Planned engines
-
-1. Video Studio  2. Audio Studio  3. Image Factory  4. App Forge  5. SEO Engine
-6. Deck Architect  7. Market Intelligence  8. Growth Swarm  9. 3D Foundry  10. Voice Agents
+**Honest status:** remote LLM-backed specialist prompts can generate structured text deliverables when a provider is configured. The local provider only plans tasks and is not an LLM. The ten engines are specialist prompt workflows, not full media-production pipelines: there is no actual video rendering, audio synthesis, image generation, app deployment, 3D rendering, telephony, or autonomous campaign execution yet. MCP remote server discovery/execution, durable background workers, tenant isolation, rate limiting, migrations, and production hardening remain unfinished. This is not production-ready.
 
 ## Run locally
 
@@ -37,7 +33,7 @@ Open `http://localhost:8000/docs`.
 
 - `GET /health` — public health check
 - `GET /v1/engines` — engine catalog
-- `POST /v1/tasks` — plan and persist a task
+- `POST /v1/tasks` — route, execute the configured specialist prompt, and persist task state
 - `GET /v1/tasks/{task_id}` — retrieve a task
 - `GET /v1/tasks` — recent tasks
 - `GET /v1/tools` — list allow-listed tools
@@ -48,7 +44,7 @@ Protected endpoints require `X-API-Key` when `APP_ENV` is not `development`, or 
 
 ## Provider configuration
 
-Set `LLM_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, and `OPENAI_COMPATIBLE_MODEL`. Optionally set `LLM_FALLBACK_PROVIDER=local` or another configured provider identifier. Fallback is sequential and limited to the configured primary and one fallback; no unbounded retry loop is used. Keep secrets in environment variables, never in Git.
+Set `LLM_PROVIDER=openai-compatible`, `OPENAI_COMPATIBLE_BASE_URL`, `OPENAI_COMPATIBLE_API_KEY`, and `OPENAI_COMPATIBLE_MODEL`. Optionally set `LLM_FALLBACK_PROVIDER=local` or `openai-compatible` (a different provider configuration must be supplied if the primary and fallback need separate credentials; this initial router shares one OpenAI-compatible configuration). Fallback is limited to the configured primary and one fallback. Keep secrets in environment variables, never in Git.
 
 ## Tests
 
@@ -57,8 +53,8 @@ pytest
 python -m compileall -q app tests
 ```
 
-## Next milestones
+## Remaining milestones
 
-Implement actual specialist execution, richer agent handoffs, MCP-compatible remote tool discovery behind explicit server/tool allow-lists, tenant-scoped authorization, rate limits, schema migrations, structured observability, and provider integration tests. Do not represent planned functionality as shipped until verified.
+Implement real media and software production integrations, MCP-compatible remote tool discovery behind explicit server/tool allow-lists, durable queue workers, tenant-scoped authorization, rate limits, schema migrations, structured observability, and provider integration tests. Do not represent planned functionality as shipped until verified.
 
 This repository is dedicated exclusively to DigiSone AI Studio.

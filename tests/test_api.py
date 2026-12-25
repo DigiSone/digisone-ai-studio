@@ -15,3 +15,7 @@ def test_task_create_and_read():
     assert created.status_code==200
     task_id=created.json()["id"]
     assert client.get(f"/v1/tasks/{task_id}").status_code==200
+
+def test_tool_endpoint_rejects_unknown_tool():
+    response=client.post("/v1/tools/call",json={"name":"system.shell","arguments":{"text":"whoami"}})
+    assert response.status_code==422
