@@ -40,3 +40,14 @@ def test_tool_endpoint_rejects_unknown_tool():
         json={"name": "system.shell", "arguments": {"text": "whoami"}},
     )
     assert response.status_code == 422
+
+
+
+def test_task_endpoint_rejects_whitespace_only_goal():
+    response = client.post("/v1/tasks", json={"goal": "   "})
+    assert response.status_code == 422
+
+
+def test_task_endpoint_rejects_unexpected_request_fields():
+    response = client.post("/v1/tasks", json={"goal": "Build", "admin": True})
+    assert response.status_code == 422
