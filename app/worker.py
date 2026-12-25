@@ -49,7 +49,11 @@ async def serve(poll_interval: float = 1.0, recovery_after_seconds: int = 300):
         try:
             await runtime.execute(task, lease_token)
         except ProviderUnavailable:
-            logger.exception("Task %s failed", task.id)
+            logger.exception("Task %s failed because its provider was unavailable", task.id)
+        except Exception:
+            # A single unexpected task defect must not terminate the worker loop.
+            # AgentRuntime has already persisted the task as failed.
+            logger.exception("Unexpected execution error for task %s", task.id)
         finally:
             heartbeat.cancel()
             try:

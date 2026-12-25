@@ -60,8 +60,10 @@ class AgentRuntime:
             task.trace.append({
                 "from": task.engine, "to": "task_store", "event": "execution_failed"
             })
+            # Persist the terminal state, but preserve the original exception so
+            # programming defects are not disguised as provider outages.
             self.memory.finish_job(task, lease_token)
-            raise ProviderUnavailable("Specialist execution failed") from None
+            raise
         if not self.memory.finish_job(task, lease_token):
             raise ProviderUnavailable("Worker lease expired before task completion")
         return task
